@@ -1,0 +1,162 @@
+CREATE TABLE vehicles (
+  id TEXT NOT NULL PRIMARY KEY,
+  name TEXT NOT NULL CHECK(length(trim(name)) > 0),
+  type TEXT NOT NULL CHECK(type IN ('car', 'motorcycle', 'scooter', 'electricCar', 'electricTwoWheeler', 'other')),
+  fuel_type TEXT NOT NULL CHECK(fuel_type IN ('petrol', 'diesel', 'cng', 'lpg', 'electric', 'hybrid', 'other')),
+  manufacturer TEXT NOT NULL,
+  model TEXT NOT NULL,
+  variant TEXT NOT NULL,
+  registration TEXT NOT NULL,
+  transmission TEXT NOT NULL,
+  color TEXT NOT NULL,
+  notes TEXT NOT NULL,
+  year INTEGER CHECK(year >= 1886),
+  purchase_minor INTEGER CHECK(purchase_minor >= 0),
+  purchase_currency TEXT NOT NULL CHECK(purchase_currency GLOB '[A-Z][A-Z][A-Z]'),
+  purchased_at TEXT,
+  initial_odometer INTEGER NOT NULL CHECK(initial_odometer >= 0),
+  tank_capacity INTEGER CHECK(tank_capacity > 0),
+  battery_capacity INTEGER CHECK(battery_capacity > 0),
+  archived BOOLEAN NOT NULL DEFAULT FALSE CHECK(archived IN (0, 1)),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+) AS VehicleRow;
+
+CREATE TABLE expense_categories (
+  id TEXT NOT NULL PRIMARY KEY,
+  name TEXT NOT NULL COLLATE NOCASE UNIQUE CHECK(length(trim(name)) > 0),
+  icon INTEGER NOT NULL,
+  color INTEGER NOT NULL,
+  built_in BOOLEAN NOT NULL DEFAULT FALSE CHECK(built_in IN (0, 1))
+) AS ExpenseCategoryRow;
+
+CREATE TABLE entries (
+  id TEXT NOT NULL PRIMARY KEY,
+  vehicle_id TEXT REFERENCES vehicles(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK(kind IN ('fuel', 'charging', 'expense', 'service', 'odometer', 'reminder', 'document', 'warranty')),
+  recorded_at INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  notes TEXT NOT NULL,
+  due_date TEXT,
+  due_odometer INTEGER CHECK(due_odometer >= 0),
+  details TEXT NOT NULL,
+  completed BOOLEAN NOT NULL DEFAULT FALSE CHECK(completed IN (0, 1)),
+  source_id TEXT REFERENCES entries(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  CHECK(vehicle_id IS NOT NULL OR kind IN ('document', 'reminder')),
+  CHECK(source_id IS NULL OR (kind = 'reminder' AND source_id <> id))
+) AS EntryRow;
+
+CREATE INDEX entries_chronological ON entries(recorded_at DESC, id DESC);
+CREATE INDEX entries_by_vehicle ON entries(vehicle_id, recorded_at DESC, id DESC);
+CREATE INDEX entries_by_kind ON entries(kind, recorded_at DESC, id DESC);
+CREATE INDEX entries_reminder_due ON entries(kind, completed, due_date);
+CREATE INDEX entries_by_source ON entries(source_id);
+
+CREATE TABLE odometer_readings (
+  entry_id TEXT NOT NULL PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
+  reading INTEGER NOT NULL CHECK(reading >= 0),
+  is_reset BOOLEAN NOT NULL CHECK(is_reset IN (0, 1))
+);
+
+CREATE TABLE expense_ledger (
+  entry_id TEXT NOT NULL PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
+  category_id TEXT NOT NULL REFERENCES expense_categories(id) ON DELETE RESTRICT,
+  amount_minor INTEGER NOT NULL CHECK(amount_minor >= 0),
+  currency TEXT NOT NULL CHECK(currency GLOB '[A-Z][A-Z][A-Z]')
+);
+
+CREATE INDEX ledger_by_category ON expense_ledger(category_id, currency, entry_id);
+
+CREATE TABLE fuel_entries (
+  entry_id TEXT NOT NULL PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
+  quantity INTEGER NOT NULL CHECK(quantity > 0),
+  unit TEXT NOT NULL CHECK(unit IN ('L', 'kg')),
+  fuel_type TEXT NOT NULL,
+  full_tank BOOLEAN NOT NULL CHECK(full_tank IN (0, 1)),
+  missed_refill BOOLEAN NOT NULL CHECK(missed_refill IN (0, 1))
+);
+
+CREATE TABLE charging_entries (
+  entry_id TEXT NOT NULL PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
+  quantity INTEGER NOT NULL CHECK(quantity > 0),
+  battery_before REAL CHECK(battery_before >= 0 AND battery_before <= 100),
+  battery_after REAL CHECK(battery_after >= 0 AND battery_after <= 100),
+  missed_charge BOOLEAN NOT NULL CHECK(missed_charge IN (0, 1)),
+  CHECK(battery_before IS NULL OR battery_after IS NULL OR battery_before <= battery_after)
+);
+
+CREATE TABLE service_records (
+  entry_id TEXT NOT NULL PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
+  service_center TEXT NOT NULL,
+  labour_minor INTEGER CHECK(labour_minor >= 0),
+  parts_minor INTEGER CHECK(parts_minor >= 0)
+);
+
+CREATE TABLE service_parts (
+  entry_id TEXT NOT NULL REFERENCES service_records(entry_id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  part_name TEXT NOT NULL,
+  PRIMARY KEY(entry_id, position)
+);
+
+CREATE TABLE reminders (
+  entry_id TEXT NOT NULL PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
+  reminder_type TEXT NOT NULL,
+  priority TEXT NOT NULL,
+  repeat_days INTEGER CHECK(repeat_days > 0)
+);
+
+CREATE TABLE documents (
+  entry_id TEXT NOT NULL PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
+  document_type TEXT NOT NULL,
+  document_number TEXT NOT NULL,
+  issue_date TEXT,
+  file_type TEXT NOT NULL
+);
+
+CREATE TABLE warranties (
+  entry_id TEXT NOT NULL PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
+  manufacturer TEXT NOT NULL,
+  serial_number TEXT NOT NULL,
+  warranty_months INTEGER CHECK(warranty_months > 0),
+  related_service_id TEXT REFERENCES service_records(entry_id) ON DELETE SET NULL,
+  related_document_id TEXT REFERENCES documents(entry_id) ON DELETE SET NULL,
+  purchase_minor INTEGER CHECK(purchase_minor >= 0),
+  currency TEXT NOT NULL CHECK(currency GLOB '[A-Z][A-Z][A-Z]')
+);
+
+CREATE TABLE attachments (
+  owner_id TEXT NOT NULL,
+  role TEXT NOT NULL CHECK(role IN ('primary', 'receipt', 'warranty', 'vehicleImage')),
+  vehicle_id TEXT REFERENCES vehicles(id) ON DELETE CASCADE,
+  entry_id TEXT REFERENCES entries(id) ON DELETE CASCADE,
+  path TEXT NOT NULL CHECK(length(trim(path)) > 0),
+  PRIMARY KEY(owner_id, role),
+  CHECK((vehicle_id IS NULL AND entry_id = owner_id AND role <> 'vehicleImage') OR (entry_id IS NULL AND vehicle_id = owner_id AND role = 'vehicleImage')),
+  CHECK(vehicle_id IS NOT NULL OR entry_id IS NOT NULL)
+);
+
+CREATE INDEX attachments_by_entry ON attachments(entry_id);
+CREATE INDEX attachments_by_vehicle ON attachments(vehicle_id);
+
+CREATE TABLE budgets (
+  scope TEXT NOT NULL,
+  vehicle_id TEXT REFERENCES vehicles(id) ON DELETE CASCADE,
+  currency TEXT NOT NULL CHECK(currency GLOB '[A-Z][A-Z][A-Z]'),
+  amount_minor INTEGER NOT NULL CHECK(amount_minor > 0),
+  PRIMARY KEY(scope, currency),
+  CHECK(scope = coalesce(vehicle_id, ''))
+) AS BudgetRow;
+
+CREATE TABLE recurring_expense_templates (
+  id TEXT NOT NULL PRIMARY KEY,
+  vehicle_id TEXT NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE,
+  category_id TEXT NOT NULL REFERENCES expense_categories(id) ON DELETE RESTRICT,
+  title TEXT NOT NULL CHECK(length(trim(title)) > 0),
+  currency TEXT NOT NULL CHECK(currency GLOB '[A-Z][A-Z][A-Z]'),
+  amount_minor INTEGER NOT NULL CHECK(amount_minor > 0),
+  interval_days INTEGER NOT NULL CHECK(interval_days > 0),
+  next_due TEXT NOT NULL
+);

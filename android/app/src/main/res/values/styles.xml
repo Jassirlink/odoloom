@@ -1,0 +1,9 @@
+<resources>
+    <style name="LaunchTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowBackground">@drawable/odoloom_launch</item>
+    </style>
+    <style name="NormalTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowBackground">#101714</item>
+    </style>
+    <color name="odoloom_background">#101714</color>
+</resources>

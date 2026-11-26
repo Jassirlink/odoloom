@@ -1,0 +1,6 @@
+<resources>
+    <style name="LaunchTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowSplashScreenBackground">@color/odoloom_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/odoloom_launcher</item>
+    </style>
+</resources>
